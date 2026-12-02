@@ -39,7 +39,7 @@ export default function DetectionCanvas({
             const scaleX = rect.width / image.naturalWidth;
             const scaleY = rect.height / image.naturalHeight;
 
-            detections.forEach((detection) => {
+            detections.forEach((detection, index) => {
                 const { x1, y1, x2, y2 } = detection.bounding_box;
 
                 const x = x1 * scaleX;
@@ -47,10 +47,29 @@ export default function DetectionCanvas({
                 const width = (x2 - x1) * scaleX;
                 const height = (y2 - y1) * scaleY;
 
-                const label = `${detection.class_name} ${(detection.confidence * 100).toFixed(1)}%`;
+                const reid = detection.reid;
+                const isIdentified = Boolean(reid?.matched && reid.leopard);
+                const isUnmatched = Boolean(reid && !reid.matched);
+                const strokeColor = isUnmatched ? "#F59E0B" : "#22C55E";
+
+                const prefix = detections.length > 1 ? `#${index + 1} ` : "";
+                let label = `${prefix}${detection.class_name} ${(detection.confidence * 100).toFixed(1)}%`;
+
+                if (isIdentified && reid?.leopard) {
+                    const simText =
+                        typeof reid.similarity === "number"
+                            ? ` • ${(reid.similarity * 100).toFixed(1)}%`
+                            : "";
+                    const nameText = reid.leopard.name
+                        ? ` (${reid.leopard.name})`
+                        : "";
+                    label = `${prefix}${reid.leopard.code}${nameText}${simText}`;
+                } else if (isUnmatched) {
+                    label = `${prefix}Desconhecido (${(detection.confidence * 100).toFixed(1)}%)`;
+                }
 
                 // Bounding box
-                ctx.strokeStyle = "#22C55E";
+                ctx.strokeStyle = strokeColor;
                 ctx.lineWidth = 3;
                 ctx.strokeRect(x, y, width, height);
 
@@ -58,23 +77,17 @@ export default function DetectionCanvas({
                 ctx.font = "bold 13px Arial";
 
                 const textWidth = ctx.measureText(label).width;
+                const labelWidth = textWidth + 12;
                 const labelHeight = 24;
+                const labelX = Math.max(0, Math.min(x, rect.width - labelWidth));
+                const labelY = Math.max(0, y - labelHeight);
 
-                ctx.fillStyle = "#22C55E";
-                ctx.fillRect(
-                    x,
-                    Math.max(0, y - labelHeight),
-                    textWidth + 12,
-                    labelHeight
-                );
+                ctx.fillStyle = strokeColor;
+                ctx.fillRect(labelX, labelY, labelWidth, labelHeight);
 
                 // Texto
                 ctx.fillStyle = "#FFFFFF";
-                ctx.fillText(
-                    label,
-                    x + 6,
-                    Math.max(0, y - labelHeight) + 16
-                );
+                ctx.fillText(label, labelX + 6, labelY + 16);
             });
         };
 

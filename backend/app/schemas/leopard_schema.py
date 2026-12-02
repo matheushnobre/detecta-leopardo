@@ -11,18 +11,6 @@ class BoundingBoxSchema(BaseModel):
     y2: float
 
 
-class DetectionSchema(BaseModel):
-    class_id: int
-    class_name: str
-    confidence: float
-    bounding_box: BoundingBoxSchema
-
-
-class DetectResponseSchema(BaseModel):
-    filename: str | None
-    detections: list[DetectionSchema]
-
-
 class LeopardSummarySchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -31,6 +19,34 @@ class LeopardSummarySchema(BaseModel):
     name: str | None
     species: str
     created_at: datetime | None = None
+
+
+class ReidCandidateSchema(BaseModel):
+    leopard: LeopardSummarySchema
+    similarity: float
+    image_path: str
+
+
+class ReidResultSchema(BaseModel):
+    matched: bool
+    threshold: float
+    leopard: LeopardSummarySchema | None = None
+    similarity: float | None = None
+    matched_image_path: str | None = None
+    candidates: list[ReidCandidateSchema] = Field(default_factory=list)
+
+
+class DetectionSchema(BaseModel):
+    class_id: int
+    class_name: str
+    confidence: float
+    bounding_box: BoundingBoxSchema
+    reid: ReidResultSchema | None = None
+
+
+class DetectResponseSchema(BaseModel):
+    filename: str | None
+    detections: list[DetectionSchema]
 
 
 class LeopardImageSummarySchema(BaseModel):

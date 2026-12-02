@@ -8,6 +8,8 @@ from app.schemas.leopard_schema import (
     LeopardRegisterResponseSchema,
 )
 from app.services.leopard_service import (
+    DEFAULT_REID_SIMILARITY_THRESHOLD,
+    DEFAULT_REID_TOP_K,
     LeopardAlreadyExistsError,
     LeopardNotFoundError,
     LeopardService,
@@ -63,12 +65,27 @@ def list_leopards(
 @leopard_router.post("/detect", response_model=DetectResponseSchema)
 def detect_leopard(
     image: UploadFile = File(...),
+    threshold: float = Query(default=DEFAULT_REID_SIMILARITY_THRESHOLD, ge=0.0, le=1.0),
+    top_k: int = Query(default=DEFAULT_REID_TOP_K, ge=1, le=10),
+    db: Session | None = Depends(get_db),
     service: LeopardService = Depends(get_leopard_service),
 ):
     image_bytes = _read_validated_image(image)
+    active_db = db if hasattr(db, "execute") else None
+    threshold_value = (
+        float(threshold)
+        if isinstance(threshold, (int, float))
+        else DEFAULT_REID_SIMILARITY_THRESHOLD
+    )
+    top_k_value = int(top_k) if isinstance(top_k, int) else DEFAULT_REID_TOP_K
 
     try:
-        results = service.detect(image_bytes)
+        results = service.detect(
+            image_bytes,
+            db=active_db,
+            threshold=threshold_value,
+            top_k=top_k_value,
+        )
         return {
             "filename": image.filename,
             "detections": results,

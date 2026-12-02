@@ -25,6 +25,10 @@ class LeopardNotFoundError(Exception):
     """Lançada quando o leopardo informado não é encontrado no banco."""
 
 
+DEFAULT_REID_SIMILARITY_THRESHOLD = 0.65
+DEFAULT_REID_TOP_K = 3
+
+
 class LeopardService:
     def __init__(
         self,
@@ -71,9 +75,110 @@ class LeopardService:
 
         return detections
 
-    def detect(self, image_bytes: bytes) -> list[dict]:
+    def _extract_validated_embedding(
+        self,
+        image: Image.Image,
+        bounding_box: dict[str, float],
+    ) -> tuple[Image.Image, list[float]]:
+        crop = crop_bounding_box(image, bounding_box)
+        vector = self.reid_extractor.extract_from_pil(crop)
+
+        if len(vector) != EMBEDDING_DIMENSION:
+            raise ValueError(
+                f"Dimensão de embedding inválida: esperado {EMBEDDING_DIMENSION}, "
+                f"recebido {len(vector)}."
+            )
+
+        return crop, vector
+
+    def _identify_detection(
+        self,
+        db: Session,
+        image: Image.Image,
+        detection: dict,
+        threshold: float,
+        top_k: int,
+    ) -> dict | None:
+        try:
+            crop = crop_bounding_box(image, detection["bounding_box"])
+        except ValueError:
+            return None
+
+        vector = self.reid_extractor.extract_from_pil(crop)
+        if len(vector) != EMBEDDING_DIMENSION:
+            raise ValueError(
+                f"Dimensão de embedding inválida: esperado {EMBEDDING_DIMENSION}, "
+                f"recebido {len(vector)}."
+            )
+
+        distance_expr = Embedding.vector.cosine_distance(vector).label("distance")
+        candidate_fetch_limit = max(top_k * 5, 20)
+        stmt = (
+            select(Leopard, LeopardImage, distance_expr)
+            .join(LeopardImage, LeopardImage.id == Embedding.image_id)
+            .join(Leopard, Leopard.id == LeopardImage.leopard_id)
+            .where(
+                Embedding.model_name == self.reid_extractor.model_name,
+                Embedding.model_version == self.reid_extractor.model_version,
+            )
+            .order_by(distance_expr.asc())
+            .limit(candidate_fetch_limit)
+        )
+        rows = db.execute(stmt).all()
+
+        candidates = []
+        seen_leopard_ids: set[uuid.UUID] = set()
+
+        for leopard, leopard_image, distance in rows:
+            if leopard.id in seen_leopard_ids:
+                continue
+            seen_leopard_ids.add(leopard.id)
+
+            similarity = max(0.0, min(1.0, 1.0 - float(distance)))
+            candidates.append({
+                "leopard": leopard,
+                "similarity": similarity,
+                "image_path": leopard_image.image_path,
+            })
+
+            if len(candidates) >= top_k:
+                break
+
+        best = candidates[0] if candidates else None
+        matched = best is not None and best["similarity"] >= threshold
+
+        return {
+            "matched": matched,
+            "threshold": threshold,
+            "leopard": best["leopard"] if matched else None,
+            "similarity": best["similarity"] if best else None,
+            "matched_image_path": best["image_path"] if matched else None,
+            "candidates": candidates,
+        }
+
+    def detect(
+        self,
+        image_bytes: bytes,
+        db: Session | None = None,
+        threshold: float = DEFAULT_REID_SIMILARITY_THRESHOLD,
+        top_k: int = DEFAULT_REID_TOP_K,
+    ) -> list[dict]:
         image = decode_image_bytes(image_bytes)
-        return self._detect_pil(image)
+        detections = self._detect_pil(image)
+
+        for detection in detections:
+            if db is not None:
+                detection["reid"] = self._identify_detection(
+                    db=db,
+                    image=image,
+                    detection=detection,
+                    threshold=threshold,
+                    top_k=top_k,
+                )
+            else:
+                detection["reid"] = None
+
+        return detections
 
     def _detect_single_leopard(self, image: Image.Image) -> dict:
         detections = self._detect_pil(image)
@@ -95,14 +200,9 @@ class LeopardService:
     ) -> tuple[dict, Image.Image, list[float]]:
         image = decode_image_bytes(image_bytes)
         detection = self._detect_single_leopard(image)
-        crop = crop_bounding_box(image, detection["bounding_box"])
-        vector = self.reid_extractor.extract_from_pil(crop)
-
-        if len(vector) != EMBEDDING_DIMENSION:
-            raise ValueError(
-                f"Dimensão de embedding inválida: esperado {EMBEDDING_DIMENSION}, "
-                f"recebido {len(vector)}."
-            )
+        crop, vector = self._extract_validated_embedding(
+            image, detection["bounding_box"]
+        )
 
         return detection, crop, vector
 
