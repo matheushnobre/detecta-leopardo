@@ -1,7 +1,7 @@
 from datetime import datetime
 import uuid
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class BoundingBoxSchema(BaseModel):
@@ -56,3 +56,20 @@ class LeopardRegisterResponseSchema(BaseModel):
     image: LeopardImageSummarySchema
     embedding: EmbeddingSummarySchema
     detection: DetectionSchema
+
+
+class LeopardListItemSchema(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: uuid.UUID
+    code: str
+    name: str | None
+    species: str
+    created_at: datetime | None = None
+    image_count: int
+    images: list[LeopardImageSummarySchema] = Field(default_factory=list)
+
+
+class LeopardListResponseSchema(BaseModel):
+    total: int
+    items: list[LeopardListItemSchema]

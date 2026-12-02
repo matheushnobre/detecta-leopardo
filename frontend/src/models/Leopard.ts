@@ -30,3 +30,13 @@ export interface LeopardRegisterResponse {
     embedding: EmbeddingSummary;
     detection: Detection;
 }
+
+export interface LeopardListItem extends LeopardSummary {
+    image_count: number;
+    images: LeopardImageSummary[];
+}
+
+export interface LeopardListResponse {
+    total: number;
+    items: LeopardListItem[];
+}

@@ -1,8 +1,12 @@
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 
 from app.database.connection import get_db
-from app.schemas.leopard_schema import DetectResponseSchema, LeopardRegisterResponseSchema
+from app.schemas.leopard_schema import (
+    DetectResponseSchema,
+    LeopardListResponseSchema,
+    LeopardRegisterResponseSchema,
+)
 from app.services.leopard_service import (
     LeopardAlreadyExistsError,
     LeopardNotFoundError,
@@ -32,6 +36,28 @@ def _read_validated_image(image: UploadFile) -> bytes:
         )
 
     return image_bytes
+
+
+@leopard_router.get("", response_model=LeopardListResponseSchema)
+def list_leopards(
+    search: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    service: LeopardService = Depends(get_leopard_service),
+):
+    try:
+        return service.list_leopards(
+            db=db,
+            search=search,
+            limit=limit,
+            offset=offset,
+        )
+    except Exception as e:
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail=str(e),
+        )
 
 
 @leopard_router.post("/detect", response_model=DetectResponseSchema)

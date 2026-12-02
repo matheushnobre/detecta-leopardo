@@ -2,9 +2,9 @@ from pathlib import Path
 import uuid
 
 from PIL import Image
-from sqlalchemy import select
+from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 from ultralytics import YOLO
 
 from app.models.entities import EMBEDDING_DIMENSION, Embedding, Leopard, LeopardImage
@@ -229,6 +229,62 @@ class LeopardService:
         persisted["detection"] = detection
         return persisted
 
+    def list_leopards(
+        self,
+        db: Session,
+        search: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        filters = []
+        clean_search = search.strip() if search and search.strip() else None
+        if clean_search:
+            pattern = f"%{clean_search}%"
+            filters.append(
+                or_(
+                    Leopard.code.ilike(pattern),
+                    Leopard.name.ilike(pattern),
+                    Leopard.species.ilike(pattern),
+                )
+            )
+
+        count_stmt = select(func.count(Leopard.id))
+        list_stmt = (
+            select(Leopard)
+            .options(selectinload(Leopard.images))
+            .order_by(Leopard.created_at.desc(), Leopard.code.asc())
+            .offset(offset)
+            .limit(limit)
+        )
+        if filters:
+            count_stmt = count_stmt.where(*filters)
+            list_stmt = list_stmt.where(*filters)
+
+        total = db.scalar(count_stmt) or 0
+        leopards = list(db.scalars(list_stmt).all())
+
+        items = [
+            {
+                "id": leopard.id,
+                "code": leopard.code,
+                "name": leopard.name,
+                "species": leopard.species,
+                "created_at": leopard.created_at,
+                "image_count": len(leopard.images),
+                "images": sorted(
+                    leopard.images,
+                    key=lambda img: img.created_at.timestamp() if img.created_at else 0.0,
+                    reverse=True,
+                ),
+            }
+            for leopard in leopards
+        ]
+
+        return {
+            "total": total,
+            "items": items,
+        }
+
     def add_leopard_image(
         self,
         db: Session,
@@ -256,3 +312,59 @@ class LeopardService:
         )
         persisted["detection"] = detection
         return persisted
+
+    def list_leopards(
+        self,
+        db: Session,
+        search: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> dict:
+        filters = []
+        clean_search = search.strip() if search and search.strip() else None
+        if clean_search:
+            pattern = f"%{clean_search}%"
+            filters.append(
+                or_(
+                    Leopard.code.ilike(pattern),
+                    Leopard.name.ilike(pattern),
+                    Leopard.species.ilike(pattern),
+                )
+            )
+
+        count_stmt = select(func.count(Leopard.id))
+        list_stmt = (
+            select(Leopard)
+            .options(selectinload(Leopard.images))
+            .order_by(Leopard.created_at.desc(), Leopard.code.asc())
+            .offset(offset)
+            .limit(limit)
+        )
+        if filters:
+            count_stmt = count_stmt.where(*filters)
+            list_stmt = list_stmt.where(*filters)
+
+        total = db.scalar(count_stmt) or 0
+        leopards = list(db.scalars(list_stmt).all())
+
+        items = [
+            {
+                "id": leopard.id,
+                "code": leopard.code,
+                "name": leopard.name,
+                "species": leopard.species,
+                "created_at": leopard.created_at,
+                "image_count": len(leopard.images),
+                "images": sorted(
+                    leopard.images,
+                    key=lambda img: img.created_at.timestamp() if img.created_at else 0.0,
+                    reverse=True,
+                ),
+            }
+            for leopard in leopards
+        ]
+
+        return {
+            "total": total,
+            "items": items,
+        }
