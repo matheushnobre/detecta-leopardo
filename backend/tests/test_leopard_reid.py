@@ -13,34 +13,25 @@ from app.schemas.leopard_schema import DetectResponseSchema
 from app.services.leopard_service import LeopardService
 
 
-class _TensorLike:
-    def __init__(self, values: list[float]) -> None:
-        self._values = values
-
-    def tolist(self) -> list[float]:
-        return list(self._values)
-
-
-class FakeBox:
-    def __init__(self, class_id: int, confidence: float, xyxy: list[float]) -> None:
-        self.cls = [class_id]
-        self.conf = [confidence]
-        self.xyxy = [_TensorLike(xyxy)]
-
-
-class FakeResult:
-    def __init__(self, boxes: list[FakeBox], names: dict[int, str] | None = None) -> None:
-        self.boxes = boxes
-        self.names = names or {0: "leopard"}
-
-
-class FakeYOLO:
+class FakeDetector:
     def __init__(self, detections: list[tuple[int, float, list[float]]]) -> None:
         self._detections = detections
 
-    def predict(self, source, conf: float = 0.5, verbose: bool = False):
-        boxes = [FakeBox(cid, score, coords) for cid, score, coords in self._detections]
-        return [FakeResult(boxes)]
+    def detect(self, image: Image.Image) -> list[dict]:
+        return [
+            {
+                "class_id": cid,
+                "class_name": "leopard",
+                "confidence": score,
+                "bounding_box": {
+                    "x1": coords[0],
+                    "y1": coords[1],
+                    "x2": coords[2],
+                    "y2": coords[3],
+                },
+            }
+            for cid, score, coords in self._detections
+        ]
 
 
 class FakeCropExtractor:
@@ -201,7 +192,7 @@ def make_db_records():
 def test_detect_reid_matches_best_leopard_and_deduplicates_candidates():
     query_vec = make_unit_vector(0)
     service = LeopardService(
-        detector=FakeYOLO([(0, 0.94, [10.0, 10.0, 110.0, 110.0])]),
+        detector=FakeDetector([(0, 0.94, [10.0, 10.0, 110.0, 110.0])]),
         reid_extractor=FakeCropExtractor([query_vec]),
     )
     db = FakeReidDBSession(make_db_records())
@@ -230,7 +221,7 @@ def test_detect_reid_unmatched_below_threshold_still_returns_candidates():
     # Vetor com similaridade ~0.5 com LEO-001 e LEO-002 (< 0.85)
     ambiguous_vec = make_unit_vector(5)
     service = LeopardService(
-        detector=FakeYOLO([(0, 0.90, [10.0, 10.0, 110.0, 110.0])]),
+        detector=FakeDetector([(0, 0.90, [10.0, 10.0, 110.0, 110.0])]),
         reid_extractor=FakeCropExtractor([ambiguous_vec]),
     )
     db = FakeReidDBSession(make_db_records())
@@ -253,7 +244,7 @@ def test_detect_reid_unmatched_below_threshold_still_returns_candidates():
 
 
 def test_detect_reid_multiple_detections_and_empty_db():
-    detector = FakeYOLO([
+    detector = FakeDetector([
         (0, 0.95, [10.0, 10.0, 80.0, 80.0]),
         (0, 0.88, [90.0, 20.0, 170.0, 120.0]),
     ])

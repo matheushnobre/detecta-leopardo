@@ -5,8 +5,8 @@ from PIL import Image
 from sqlalchemy import func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
-from ultralytics import YOLO
 
+from app.detection.grounding_dino import GroundingDinoDetector
 from app.models.entities import EMBEDDING_DIMENSION, Embedding, Leopard, LeopardImage
 from app.reid.megadescriptor import MegaDescriptorExtractor
 from app.utils.load_image import (
@@ -32,48 +32,16 @@ DEFAULT_REID_TOP_K = 3
 class LeopardService:
     def __init__(
         self,
-        detector: YOLO | None = None,
+        detector: GroundingDinoDetector | None = None,
         reid_extractor: MegaDescriptorExtractor | None = None,
         storage_dir: Path | None = None,
     ) -> None:
-        if detector is None:
-            base_dir = Path(__file__).resolve().parents[2]
-            model_path = base_dir / "models" / "model.pt"
-            detector = YOLO(str(model_path))
-
-        self.model = detector
+        self.detector = detector or GroundingDinoDetector()
         self.reid_extractor = reid_extractor or MegaDescriptorExtractor()
         self.storage_dir = storage_dir
 
     def _detect_pil(self, image: Image.Image) -> list[dict]:
-        results = self.model.predict(
-            source=image,
-            conf=0.5,
-            verbose=False,
-        )
-
-        detections = []
-
-        for result in results:
-            for box in result.boxes:
-                class_id = int(box.cls[0])
-                class_name = result.names[class_id]
-                confidence = float(box.conf[0])
-                x1, y1, x2, y2 = box.xyxy[0].tolist()
-
-                detections.append({
-                    "class_id": class_id,
-                    "class_name": class_name,
-                    "confidence": confidence,
-                    "bounding_box": {
-                        "x1": x1,
-                        "y1": y1,
-                        "x2": x2,
-                        "y2": y2,
-                    },
-                })
-
-        return detections
+        return self.detector.detect(image)
 
     def _extract_validated_embedding(
         self,

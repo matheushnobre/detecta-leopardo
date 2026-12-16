@@ -22,34 +22,25 @@ from app.schemas.leopard_schema import DetectResponseSchema, LeopardRegisterResp
 from app.services.leopard_service import LeopardService
 
 
-class _TensorLike:
-    def __init__(self, values: list[float]) -> None:
-        self._values = values
-
-    def tolist(self) -> list[float]:
-        return list(self._values)
-
-
-class FakeBox:
-    def __init__(self, class_id: int, confidence: float, xyxy: list[float]) -> None:
-        self.cls = [class_id]
-        self.conf = [confidence]
-        self.xyxy = [_TensorLike(xyxy)]
-
-
-class FakeResult:
-    def __init__(self, boxes: list[FakeBox], names: dict[int, str] | None = None) -> None:
-        self.boxes = boxes
-        self.names = names or {0: "leopard"}
-
-
-class FakeYOLO:
+class FakeDetector:
     def __init__(self, detections: list[tuple[int, float, list[float]]]) -> None:
         self._detections = detections
 
-    def predict(self, source, conf: float = 0.5, verbose: bool = False):
-        boxes = [FakeBox(cid, score, coords) for cid, score, coords in self._detections]
-        return [FakeResult(boxes)]
+    def detect(self, image: Image.Image) -> list[dict]:
+        return [
+            {
+                "class_id": cid,
+                "class_name": "leopard",
+                "confidence": score,
+                "bounding_box": {
+                    "x1": coords[0],
+                    "y1": coords[1],
+                    "x2": coords[2],
+                    "y2": coords[3],
+                },
+            }
+            for cid, score, coords in self._detections
+        ]
 
 
 class FakeExtractor:
@@ -156,7 +147,7 @@ def test_openapi_routes_registered():
 
 
 def test_register_leopard_success(tmp_path: Path):
-    detector = FakeYOLO([(0, 0.91, [20.0, 10.0, 120.0, 110.0])])
+    detector = FakeDetector([(0, 0.91, [20.0, 10.0, 120.0, 110.0])])
     service = LeopardService(
         detector=detector,
         reid_extractor=FakeExtractor(),
@@ -193,7 +184,7 @@ def test_register_leopard_success(tmp_path: Path):
 
 def test_register_leopard_rejects_zero_detections(tmp_path: Path):
     service = LeopardService(
-        detector=FakeYOLO([]),
+        detector=FakeDetector([]),
         reid_extractor=FakeExtractor(),
         storage_dir=tmp_path,
     )
@@ -216,7 +207,7 @@ def test_register_leopard_rejects_zero_detections(tmp_path: Path):
 
 
 def test_register_leopard_rejects_multiple_detections(tmp_path: Path):
-    detector = FakeYOLO([
+    detector = FakeDetector([
         (0, 0.91, [10.0, 10.0, 80.0, 80.0]),
         (0, 0.85, [90.0, 20.0, 160.0, 100.0]),
     ])
@@ -244,7 +235,7 @@ def test_register_leopard_rejects_multiple_detections(tmp_path: Path):
 
 
 def test_register_leopard_rejects_duplicate_code(tmp_path: Path):
-    detector = FakeYOLO([(0, 0.91, [20.0, 10.0, 120.0, 110.0])])
+    detector = FakeDetector([(0, 0.91, [20.0, 10.0, 120.0, 110.0])])
     service = LeopardService(
         detector=detector,
         reid_extractor=FakeExtractor(),
@@ -269,7 +260,7 @@ def test_register_leopard_rejects_duplicate_code(tmp_path: Path):
 
 
 def test_register_leopard_cleans_up_crop_on_commit_error(tmp_path: Path):
-    detector = FakeYOLO([(0, 0.91, [20.0, 10.0, 120.0, 110.0])])
+    detector = FakeDetector([(0, 0.91, [20.0, 10.0, 120.0, 110.0])])
     service = LeopardService(
         detector=detector,
         reid_extractor=FakeExtractor(),
@@ -294,7 +285,7 @@ def test_register_leopard_cleans_up_crop_on_commit_error(tmp_path: Path):
 
 def test_register_leopard_rejects_invalid_file_and_empty_code(tmp_path: Path):
     service = LeopardService(
-        detector=FakeYOLO([]),
+        detector=FakeDetector([]),
         reid_extractor=FakeExtractor(),
         storage_dir=tmp_path,
     )
@@ -335,7 +326,7 @@ def test_register_leopard_rejects_invalid_file_and_empty_code(tmp_path: Path):
 
 
 def test_add_leopard_image_success_and_not_found(tmp_path: Path):
-    detector = FakeYOLO([(0, 0.88, [10.0, 10.0, 90.0, 90.0])])
+    detector = FakeDetector([(0, 0.88, [10.0, 10.0, 90.0, 90.0])])
     service = LeopardService(
         detector=detector,
         reid_extractor=FakeExtractor(),
@@ -375,7 +366,7 @@ def test_add_leopard_image_success_and_not_found(tmp_path: Path):
 
 
 def test_detect_endpoint_still_works(tmp_path: Path):
-    detector = FakeYOLO([(0, 0.92, [5.0, 5.0, 50.0, 50.0])])
+    detector = FakeDetector([(0, 0.92, [5.0, 5.0, 50.0, 50.0])])
     service = LeopardService(
         detector=detector,
         reid_extractor=FakeExtractor(),
@@ -393,7 +384,7 @@ def test_detect_endpoint_still_works(tmp_path: Path):
     assert payload["detections"][0]["class_name"] == "leopard"
 
 
-def test_real_yolo_and_megadescriptor_pipeline(tmp_path: Path, monkeypatch):
+def test_real_grounding_dino_and_megadescriptor_pipeline(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     sample_image = Path(__file__).resolve().parents[1] / "app" / "images" / "leopardo.png"
     image_bytes = sample_image.read_bytes()
@@ -414,8 +405,8 @@ def test_real_yolo_and_megadescriptor_pipeline(tmp_path: Path, monkeypatch):
     )
     payload = LeopardRegisterResponseSchema.model_validate(result).model_dump(mode="json")
 
-    assert payload["detection"]["class_name"] == "leopard"
-    assert payload["detection"]["confidence"] > 0.5
+    assert "leopard" in payload["detection"]["class_name"].lower()
+    assert payload["detection"]["confidence"] > 0.35
     assert payload["embedding"]["dimension"] == 768
 
     saved_leopard = db.leopards["LEO-REAL-01"]

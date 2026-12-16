@@ -11,8 +11,8 @@ from app.schemas.leopard_schema import LeopardListResponseSchema
 from app.services.leopard_service import LeopardService
 
 
-class FakeYOLO:
-    def predict(self, source, conf: float = 0.5, verbose: bool = False):
+class FakeDetector:
+    def detect(self, image):
         return []
 
 
@@ -158,7 +158,7 @@ def test_openapi_list_route_registered():
 
 
 def test_list_leopards_returns_ordered_items_and_images():
-    service = LeopardService(detector=FakeYOLO(), reid_extractor=FakeExtractor())
+    service = LeopardService(detector=FakeDetector(), reid_extractor=FakeExtractor())
     db = FakeListDBSession(make_sample_leopards())
 
     result = list_leopards(search=None, limit=50, offset=0, db=db, service=service)
@@ -172,7 +172,7 @@ def test_list_leopards_returns_ordered_items_and_images():
 
 
 def test_list_leopards_search_and_pagination():
-    service = LeopardService(detector=FakeYOLO(), reid_extractor=FakeExtractor())
+    service = LeopardService(detector=FakeDetector(), reid_extractor=FakeExtractor())
     db = FakeListDBSession(make_sample_leopards())
 
     searched = list_leopards(
@@ -195,7 +195,7 @@ def test_list_leopards_search_and_pagination():
 
 
 def test_list_leopards_empty_and_error_handling():
-    service = LeopardService(detector=FakeYOLO(), reid_extractor=FakeExtractor())
+    service = LeopardService(detector=FakeDetector(), reid_extractor=FakeExtractor())
 
     empty_db = FakeListDBSession([])
     empty_result = list_leopards(search=None, limit=50, offset=0, db=empty_db, service=service)
